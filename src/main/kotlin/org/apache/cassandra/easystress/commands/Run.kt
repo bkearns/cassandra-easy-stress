@@ -484,8 +484,6 @@ class Run(
 
         createKeyspace()
 
-        val rateLimiter = getRateLimiter()
-
         workload.applyDynamicSettings(workloadParameters)
 
         createSchema(workload)
@@ -499,6 +497,11 @@ class Run(
         // Both of the following are set in the try block, so this is OK
         val metrics = createMetrics()
         currentMetrics = metrics // Store for external access
+
+        // Schema, preparation and collector startup can take seconds. Construct
+        // the limiter afterwards so that work cannot bank idle burst permits.
+        val collector = createCollector()
+        val rateLimiter = getRateLimiter()
 
         // The optimizer steers the rate limiter towards a latency target.  Without a target it has
         // nothing to steer towards, so running it would only cost the user the ramp up.
@@ -533,7 +536,6 @@ class Run(
 
         var runnersExecuted = 0L
 
-        val collector = createCollector()
         val context = Context(session, this, metrics, fieldRegistry, rateLimiter, collector)
 
         try {
@@ -611,9 +613,7 @@ class Run(
     }
 
     private fun getRateLimiter(): RateLimiter {
-        val tmp = RateLimiter.create(rate.toDouble())
-        tmp.acquire(rate.toInt())
-        return tmp
+        return RateLimiter.create(rate.toDouble())
     }
 
     /**
